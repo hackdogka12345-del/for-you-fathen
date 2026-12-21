@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Purple 3D bouquet</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1c1030}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+</style>
+</head>
+<body>
+<canvas aria-label="3D purple flowers in a glass vase. Drag to spin."></canvas>
+<script>
+const c=document.querySelector('canvas'),g=c.getContext('2d'),TAU=Math.PI*2;
+let seed=5;const R=(a,b)=>a+(seed=(seed*16807)%2147483647)/2147483647*(b-a);
+const shapes=[];
+const add=(pts,color,line)=>shapes.push({pts,color,line});
+const sum=(a,b,s=1)=>[a[0]+b[0]*s,a[1]+b[1]*s,a[2]+b[2]*s];
+const norm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)};
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+
+// One curved petal: starts at o, points along angle a around the flower axis
+function petal(o,n,u,v,a,len,wide,lift,color){
+  const dir=sum(u.map(q=>q*Math.cos(a)),v,Math.sin(a));
+  const side=cross(n,dir),L=[],Rt=[];
+  for(let i=0;i<=5;i++){
+    const t=i/5,w=Math.sin(Math.PI*Math.min(t*.9+.05,1))*wide;
+    const p=sum(sum(o,dir,len*t),n,lift*t*t);
+    L.push(sum(p,side,w));Rt.unshift(sum(p,side,-w));
+  }
+  add(L.concat(Rt),color);
+}
+
+const count=23,neck=[0,-20,0];
+for(let i=0;i<count;i++){
+  const k=(i+.5)/count,a=i*2.39996,spread=Math.sqrt(k)*135;
+  const head=[Math.cos(a)*spread,115-k*65+R(-12,12),Math.sin(a)*spread];
+  const n=norm([head[0]*.8,110,head[2]*.8]);
+  const u=norm(cross(n,[0,0,1])),v=cross(n,u),hue=R(258,296);
+  // stem, drawn in short pieces so it sorts correctly
+  const foot=[-head[0]*.2,-165,-head[2]*.2];
+  const path=[foot,neck,head];
+  for(let s=0;s<2;s++)for(let j=0;j<5;j++)
+    add([j,j+1].map(m=>sum(path[s],sum(path[s+1],path[s],-1),m/5)),'#3f8064',true);
+  const type=i%3;
+  if(type===0){ // cup flower
+    for(let p=0;p<6;p++)petal(head,n,u,v,p*TAU/6,26,15,38,`hsl(${hue},70%,${p%2?52:64}%)`);
+  }else if(type===1){ // open star
+    for(let ring=0;ring<2;ring++)for(let p=0;p<8;p++)
+      petal(sum(head,n,ring*6),n,u,v,p*TAU/8+ring*.4,ring?22:36,ring?7:10,ring?16:8,`hsl(${hue},80%,${ring?78:60}%)`);
+    petal(sum(head,n,14),n,u,v,0,8,6,2,'#ffd76a');
+  }else{ // cluster of tiny blossoms
+    for(let b=0;b<16;b++){
+      const q=sum(sum(sum(head,u,R(-24,24)),v,R(-24,24)),n,R(-6,20));
+      for(let p=0;p<4;p++)petal(q,n,u,v,p*TAU/4+b,10,5,3,`hsl(${hue},75%,${R(55,82)}%)`);
+    }
+  }
+  if(i%2){ // leaf
+    const o=sum(neck,sum(head,neck,-1),.55);
+    petal(o,[0,1,0],[1,0,0],[0,0,1],a+.5,70,15,22,'#2f6b50');
+  }
+}
+
+// glass vase: see-through panels
+const profile=[[-175,36],[-150,62],[-105,58],[-45,30],[-10,48]];
+for(let s=0;s<profile.length-1;s++)for(let i=0;i<20;i++){
+  const pt=(j,m)=>{const [y,r]=profile[j],a=m*TAU/20;return[Math.cos(a)*r,y,Math.sin(a)*r]};
+  add([pt(s,i),pt(s,i+1),pt(s+1,i+1),pt(s+1,i)],`rgba(200,180,255,${i%5?.13:.3})`);
+}
+
+let turn=0,tilt=.3,drag=null,W,H;
+function size(){
+  const d=devicePixelRatio||1;W=c.clientWidth;H=c.clientHeight;
+  c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0);
+}
+function project([x,y,z]){
+  const X=x*Math.cos(turn)-z*Math.sin(turn),Z=x*Math.sin(turn)+z*Math.cos(turn);
+  const Y=y*Math.cos(tilt)-Z*Math.sin(tilt),D=y*Math.sin(tilt)+Z*Math.cos(tilt);
+  const f=700/(700-D)*Math.min(W/380,H/440);
+  return[W/2+X*f,H/2-Y*f,D];
+}
+function frame(){
+  if(!drag)turn+=.004;
+  g.clearRect(0,0,W,H);
+  shapes.map(s=>{const p=s.pts.map(project);return{s,p,d:p.reduce((t,q)=>t+q[2],0)/p.length}})
+    .sort((a,b)=>a.d-b.d).forEach(({s,p})=>{
+      g.beginPath();p.forEach(q=>g.lineTo(q[0],q[1]));
+      if(s.line){g.strokeStyle=s.color;g.lineWidth=3;g.stroke();return}
+      g.closePath();g.fillStyle=s.color;g.fill();
+      g.strokeStyle='rgba(30,10,50,.25)';g.lineWidth=.7;g.stroke();
+    });
+  requestAnimationFrame(frame);
+}
+c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};
+c.onpointermove=e=>{
+  if(!drag)return;
+  turn-=(e.clientX-drag[0])*.01;
+  tilt=Math.max(-.1,Math.min(1.1,tilt+(e.clientY-drag[1])*.006));
+  drag=[e.clientX,e.clientY];
+};
+c.onpointerup=c.onpointercancel=()=>drag=null;
+addEventListener('resize',size);size();frame();
+</script>
+</body>
+</html>
